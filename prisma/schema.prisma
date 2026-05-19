@@ -1,0 +1,381 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============ MENU ============
+
+model MenuCategory {
+  id        String     @id @default(cuid())
+  name      String
+  icon      String?
+  sortOrder Int        @default(0)
+  isAvailable Boolean  @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     MenuItem[]
+}
+
+model MenuItem {
+  id              String           @id @default(cuid())
+  name            String
+  description     String?
+  price           Float
+  image           String?
+  isAvailable     Boolean          @default(true)
+  preparationTime Int              @default(15)
+  allergens       String?
+  sortOrder       Int              @default(0)
+  categoryId      String
+  category        MenuCategory     @relation(fields: [categoryId], references: [id])
+  modifiers       Modifier[]
+  recipeIngredients RecipeIngredient[]
+  orderItems      OrderItem[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  comboItems      ComboItem[]
+  dynamicPricing  DynamicPricingItem[]
+}
+
+model Modifier {
+  id        String   @id @default(cuid())
+  name      String
+  type      String   @default("addon") // addon, variant
+  price     Float    @default(0)
+  menuItemId String
+  menuItem  MenuItem @relation(fields: [menuItemId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ComboMeal {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  price       Float
+  image       String?
+  isAvailable Boolean     @default(true)
+  items       ComboItem[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model ComboItem {
+  id         String    @id @default(cuid())
+  comboId    String
+  combo      ComboMeal @relation(fields: [comboId], references: [id])
+  menuItemId String
+  menuItem   MenuItem  @relation(fields: [menuItemId], references: [id])
+  quantity   Int       @default(1)
+}
+
+model DynamicPricing {
+  id          String                @id @default(cuid())
+  name        String
+  discountPercent Float
+  dayOfWeek   Int?                   // 0=Sun, 1=Mon, ... 6=Sat, null = every day
+  startTime   String?                // HH:mm format
+  endTime     String?                // HH:mm format
+  isActive    Boolean               @default(true)
+  items       DynamicPricingItem[]
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+}
+
+model DynamicPricingItem {
+  id              String          @id @default(cuid())
+  dynamicPricingId String
+  dynamicPricing  DynamicPricing  @relation(fields: [dynamicPricingId], references: [id])
+  menuItemId      String
+  menuItem        MenuItem        @relation(fields: [menuItemId], references: [id])
+}
+
+// ============ TABLES ============
+
+model RestaurantTable {
+  id        String   @id @default(cuid())
+  number    Int
+  capacity  Int      @default(4)
+  shape     String   @default("round") // round, square, rectangle
+  x         Float    @default(0)
+  y         Float    @default(0)
+  width     Float    @default(80)
+  height    Float    @default(80)
+  status    String   @default("open") // open, occupied, bill_printed, needs_cleaning, reserved
+  section   String?  // e.g., "Main Floor", "Patio", "Bar"
+  mergedWith String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+  reservations Reservation[]
+}
+
+// ============ ORDERS ============
+
+model Order {
+  id              String           @id @default(cuid())
+  orderNumber     Int
+  type            String           @default("dine_in") // dine_in, takeout, delivery, drive_thru
+  status          String           @default("pending") // pending, fired, preparing, ready, completed, cancelled
+  tableId         String?
+  table           RestaurantTable? @relation(fields: [tableId], references: [id])
+  customerId      String?
+  customer        Customer?        @relation(fields: [customerId], references: [id])
+  employeeId      String?
+  employee        Employee?        @relation(fields: [employeeId], references: [id])
+  subtotal        Float            @default(0)
+  taxRate         Float            @default(0.1)
+  taxAmount       Float            @default(0)
+  discountType    String?          // percentage, fixed, comp
+  discountValue   Float            @default(0)
+  discountLabel   String?
+  tipAmount       Float            @default(0)
+  serviceCharge   Float            @default(0)
+  total           Float            @default(0)
+  paymentStatus   String           @default("unpaid") // unpaid, partial, paid
+  paymentMethod   String?          // cash, card, split
+  notes           String?
+  firedAt         DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  items           OrderItem[]
+  payments        Payment[]
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id])
+  menuItemId  String
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id])
+  quantity    Int      @default(1)
+  unitPrice   Float
+  modifiers   String?  // JSON string of selected modifiers
+  notes       String?
+  seatNumber  Int?
+  status      String   @default("pending") // pending, fired, preparing, ready, served, cancelled
+  hold        Boolean  @default(false)
+  station     String?  // grill, bar, prep, etc.
+  firedAt     DateTime?
+  readyAt     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id])
+  amount        Float
+  method        String   // cash, card, other
+  tipAmount     Float    @default(0)
+  lastFour      String?  // last 4 digits of card
+  createdAt     DateTime @default(now())
+}
+
+// ============ EMPLOYEES ============
+
+model Employee {
+  id          String       @id @default(cuid())
+  name        String
+  pin         String       @unique
+  role        String       @default("server") // owner, admin, manager, cashier, server, chef, bartender, host, expeditor
+  hourlyWage  Float        @default(0)
+  isActive    Boolean      @default(true)
+  email       String?
+  phone       String?
+  avatar      String?
+  kdsStation  String?      // Assigned KDS station: grill, prep, bar, expo, all — null means not kitchen staff
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  timeEntries TimeEntry[]
+  orders      Order[]
+  cashEntries CashDrawerEntry[]
+  schedules   Schedule[]
+}
+
+model TimeEntry {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  clockIn    DateTime
+  clockOut   DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Schedule {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  dayOfWeek   Int      // 0=Sunday, 1=Monday, ..., 6=Saturday
+  startTime   String   // "09:00"
+  endTime     String   // "17:00"
+  role        String   // "Server", "Cook", "Bartender", "Host", "Manager"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============ INVENTORY ============
+
+model Ingredient {
+  id           String             @id @default(cuid())
+  name         String
+  unit         String             // g, ml, pcs, kg, L
+  quantity     Float              @default(0)
+  lowThreshold Float              @default(10)
+  costPerUnit  Float              @default(0)
+  supplier     String?
+  category     String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  recipes      RecipeIngredient[]
+  purchaseItems PurchaseOrderItem[]
+  wasteLogs   WasteLog[]
+}
+
+model RecipeIngredient {
+  id           String     @id @default(cuid())
+  menuItemId   String
+  menuItem     MenuItem   @relation(fields: [menuItemId], references: [id])
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  quantity     Float      // amount needed per menu item
+}
+
+model PurchaseOrder {
+  id          String              @id @default(cuid())
+  supplier    String
+  status      String              @default("draft") // draft, sent, received, cancelled
+  total       Float               @default(0)
+  notes       String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  items       PurchaseOrderItem[]
+}
+
+model PurchaseOrderItem {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  ingredientId    String
+  ingredient      Ingredient    @relation(fields: [ingredientId], references: [id])
+  quantity        Float
+  unitCost        Float
+}
+
+model WasteLog {
+  id           String     @id @default(cuid())
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  quantity     Float
+  reason       String     // spoiled, dropped, expired, other
+  notes        String?
+  date         DateTime   @default(now())
+  employeeId   String?
+}
+
+// ============ CUSTOMERS ============
+
+model Customer {
+  id            String       @id @default(cuid())
+  name          String
+  phone         String?
+  email         String?
+  loyaltyPoints Int          @default(0)
+  totalSpent    Float        @default(0)
+  visits        Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  orders        Order[]
+  reservations  Reservation[]
+}
+
+model Reservation {
+  id            String           @id @default(cuid())
+  customerName  String
+  customerPhone String?
+  customerEmail String?
+  partySize     Int
+  tableId       String?
+  table         RestaurantTable? @relation(fields: [tableId], references: [id])
+  customerId    String?
+  customer      Customer?        @relation(fields: [customerId], references: [id])
+  dateTime      DateTime
+  status        String           @default("confirmed") // confirmed, seated, completed, cancelled, no_show
+  notes         String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+}
+
+// ============ CASH DRAWER ============
+
+model CashDrawerEntry {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  type       String   // payin, payout, drop, sale, refund
+  amount     Float
+  note       String?
+  createdAt  DateTime @default(now())
+}
+
+// ============ NOTIFICATION ============
+
+model Notification {
+  id        String   @id @default(cuid())
+  type      String   // low_stock, order_ready, reservation, etc.
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// ============ SETTINGS ============
+
+model RestaurantSettings {
+  id            Int     @id @default(1)
+  restaurantName String @default("La Maison")
+  tagline       String @default("Fine Dining Experience")
+  phone         String @default("(555) 123-4567")
+  email         String @default("info@lamaison.com")
+  address       String @default("123 Gourmet Avenue, Food City, FC 10001")
+  taxRate       Float  @default(8.5)
+  tipPresets    String @default("15,18,20,25")
+  serviceChargeEnabled Boolean @default(false)
+  serviceChargePercent Float @default(15)
+  autoGratuityEnabled  Boolean @default(false)
+  autoGratuityThreshold Int  @default(8)
+  roundingMode  String @default("none")
+  acceptCash    Boolean @default(true)
+  acceptCredit  Boolean @default(true)
+  acceptDebit   Boolean @default(true)
+  acceptMobile  Boolean @default(false)
+  autoPrintReceipt Boolean @default(true)
+  signatureThreshold Float @default(25)
+  splitPaymentEnabled Boolean @default(true)
+  defaultOrderType String @default("dine_in")
+  orderNumberFormat String @default("sequential")
+  deliveryRadius  Int   @default(5)
+  deliveryMinimum Float @default(15)
+  prepTimePerItem Int   @default(10)
+  autoFireSeconds Int   @default(0)
+  kdsAutoBumpMinutes Int @default(0)
+  kdsSoundEnabled Boolean @default(true)
+  kdsStations    String @default("Grill,Prep,Bar")
+  kdsDarkTheme   Boolean @default(true)
+  lowStockThreshold Float @default(20)
+  newOrderNotification Boolean @default(true)
+  reservationReminder Int @default(30)
+  dailyZReportEnabled Boolean @default(false)
+  dailyZReportTime String @default("23:00")
+  operatingHours String @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
